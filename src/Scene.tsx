@@ -4,6 +4,7 @@ import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {Locomotive, Car} from './Train';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- canvas textures ----------
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
@@ -111,7 +112,7 @@ const cloudTex = () => canvasTex(512, 256, (c) => {
   c.clearRect(0, 0, 512, 256);
   for (const [x, y, r] of [[150, 165, 78], [245, 120, 98], [350, 150, 84], [255, 175, 90]] as const) {
     const g = c.createRadialGradient(x, y - r * 0.35, 8, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.75, 'rgba(250,252,255,0.95)'); g.addColorStop(1, 'rgba(240,246,255,0)');
+    g.addColorStop(0, 'rgba(255,255,255,0.92)'); g.addColorStop(0.55, 'rgba(250,252,255,0.62)'); g.addColorStop(0.82, 'rgba(244,248,255,0.28)'); g.addColorStop(1, 'rgba(240,246,255,0)');
     c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
   }
 });
@@ -153,7 +154,7 @@ function useAssets(): Assets | null {
 }
 const groundTex = (rx = 110, ry = 55) => {
   const tex = canvasTex(512, 512, (c) => {
-    c.fillStyle = '#648f42'; c.fillRect(0, 0, 512, 512);
+    c.fillStyle = '#5c7f3e'; c.fillRect(0, 0, 512, 512);
     let seed = 99; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const cols = ['#557f36', '#739c4c', '#84ab57', '#4c7331', '#93b464', '#6b8f45'];
     for (let i = 0; i < 9000; i++) {
@@ -165,6 +166,69 @@ const groundTex = (rx = 110, ry = 55) => {
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(rx, ry); return tex;
 };
+
+// paddy texture: muddy water base + dense seedling tufts in rows (no streaks)
+const paddyTex = (base: string, cols: string[], density = 2600) => {
+  const tex = canvasTex(512, 512, (c) => {
+    c.fillStyle = base; c.fillRect(0, 0, 512, 512);
+    let seed = 1234; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 420; i++) { // wet mud mottling
+      c.fillStyle = `rgba(${70+rnd()*40|0},${62+rnd()*30|0},${38+rnd()*20|0},${0.10+rnd()*0.14})`;
+      c.beginPath(); c.ellipse(rnd()*512, rnd()*512, 8+rnd()*30, 5+rnd()*16, rnd()*3, 0, 7); c.fill();
+    }
+    for (let i = 0; i < 90; i++) { // sky glints on water between rows
+      c.fillStyle = `rgba(190,216,232,${0.10+rnd()*0.16})`;
+      c.beginPath(); c.ellipse(rnd()*512, rnd()*512, 6+rnd()*20, 2+rnd()*5, 0, 0, 7); c.fill();
+    }
+    const rows = 26;
+    for (let rI = 0; rI < rows; rI++) {
+      const y0 = (rI + 0.5) * 512 / rows;
+      for (let i = 0; i < density / rows; i++) {
+        const x = rnd() * 512, y = y0 + (rnd() - 0.5) * 9;
+        c.strokeStyle = cols[(rnd() * cols.length) | 0]; c.lineWidth = 1.7; c.lineCap = 'round';
+        for (let b = -2; b <= 2; b++) {
+          c.beginPath(); c.moveTo(x, y);
+          c.quadraticCurveTo(x + b * 2.4, y - 5 - rnd() * 4, x + b * 4.2, y - 9 - rnd() * 7); c.stroke();
+        }
+      }
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; return tex;
+};
+const forestTex = () => {
+  const tex = canvasTex(512, 512, (c) => {
+    c.fillStyle = '#3d5c3a'; c.fillRect(0, 0, 512, 512);
+    let seed = 777; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const cols = ['#2e4d2c', '#476b3d', '#55794a', '#38543a', '#67855a', '#2a452e'];
+    for (let i = 0; i < 5200; i++) {
+      c.fillStyle = cols[(rnd() * cols.length) | 0];
+      c.beginPath(); c.arc(rnd()*512, rnd()*512, 2.5 + rnd()*6.5, 0, 7); c.fill();
+    }
+    for (let i = 0; i < 700; i++) {
+      c.fillStyle = `rgba(120,105,70,${0.08+rnd()*0.12})`;
+      c.beginPath(); c.arc(rnd()*512, rnd()*512, 1.5+rnd()*4, 0, 7); c.fill();
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(26, 5); tex.anisotropy = 4; return tex;
+};
+const tuftTex = () => canvasTex(256, 256, (c) => {
+  c.clearRect(0, 0, 256, 256);
+  let seed = 31; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cols = ['#4a7a38', '#5d8f45', '#6fa353', '#3f6d32'];
+  for (let i = 0; i < 90; i++) {
+    const x = 30 + rnd() * 196, bend = (rnd() - 0.5) * 90, h = 120 + rnd() * 120;
+    c.strokeStyle = cols[(rnd()*cols.length)|0]; c.lineWidth = 4.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x, 256); c.quadraticCurveTo(x + bend * 0.3, 256 - h * 0.6, x + bend, 256 - h); c.stroke();
+  }
+});
+const smokeTex = () => canvasTex(256, 256, (c) => {
+  c.clearRect(0, 0, 256, 256);
+  for (const [x, y, r] of [[128,150,86],[96,128,60],[162,122,64],[128,96,52]] as const) {
+    const g = c.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, 'rgba(238,242,245,0.55)'); g.addColorStop(0.6, 'rgba(228,234,238,0.28)'); g.addColorStop(1, 'rgba(220,228,234,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  }
+});
 const frondTex = () => canvasTex(512, 256, (c) => {
   c.clearRect(0, 0, 512, 256);
   c.strokeStyle = '#4a6b2a'; c.lineWidth = 7; c.beginPath(); c.moveTo(4, 128); c.lineTo(508, 128); c.stroke();
@@ -235,30 +299,83 @@ function Palm({p, s = 1, sway, frond}: any) {
   );
 }
 
-function Mountain({p, r, h, color, seed}: any) {
+function Volcano({p, r, h, seed, t}: any) {
+  const forest = useMemo(forestTex, []);
+  const smoke = useMemo(smokeTex, []);
   const geo = useMemo(() => {
-    const g = new THREE.ConeGeometry(r, h, 72, 10, true);
+    // stratovolcano profile: broad apron, steep upper cone, crater dip
+    const prof: [number, number][] = [
+      [1.0, 0], [0.93, 0.05], [0.82, 0.13], [0.70, 0.23], [0.58, 0.35], [0.47, 0.48],
+      [0.37, 0.60], [0.285, 0.71], [0.21, 0.81], [0.15, 0.89], [0.105, 0.955], [0.075, 1.0],
+      [0.055, 0.985], [0.03, 0.962], [0.0, 0.958],
+    ];
+    const pts = prof.map(([rr, yy]) => new THREE.Vector2(Math.max(rr * r, 0.001), yy * h));
+    const g = new THREE.LatheGeometry(pts, 140);
     const pos = g.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const cLow = new THREE.Color(0x33543a), cMid = new THREE.Color(0x55663f),
+      cHigh = new THREE.Color(0x6e6a58), cAsh = new THREE.Color(0x8d8d88), cLahar = new THREE.Color(0xa9a294);
+    const laharA = seed * 1.7, laharB = seed * 1.7 + 2.4;
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const ang = Math.atan2(z, x); const k = (y + h / 2) / h;
-      const n = Math.sin(ang * 7 + seed) * 0.5 + Math.sin(ang * 13 + seed * 2 + k * 4) * 0.32 + Math.sin(ang * 23 - k * 7) * 0.18;
-      const rad = Math.hypot(x, z); const nr = rad * (1 + n * 0.14 * (1 - k * 0.55));
-      pos.setX(i, Math.cos(ang) * nr); pos.setZ(i, Math.sin(ang) * nr);
-      pos.setY(i, y + Math.sin(ang * 11 + seed) * (1 - k) * 0.7);
+      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ang = Math.atan2(z, x); const k = y / h; const rad = Math.hypot(x, z);
+      // radial gullies radiating from summit + large shoulder undulation
+      const gully = Math.sin(ang * 26 + seed + Math.sin(ang * 7) * 2.2) * 0.5
+        + Math.sin(ang * 47 - seed * 2 + k * 6) * 0.3
+        + Math.sin(ang * 9 + seed * 3) * 0.45;
+      const amp = (1 - k) * 0.055 + 0.012;
+      const nr = rad * (1 + gully * amp);
+      if (rad > 0.01) { x = Math.cos(ang) * nr; z = Math.sin(ang) * nr; }
+      pos.setXYZ(i, x, y, z);
+      // vertex colors by altitude, gully shading, lahar channels
+      const col = k < 0.42 ? cLow.clone().lerp(cMid, k / 0.42)
+        : k < 0.74 ? cMid.clone().lerp(cHigh, (k - 0.42) / 0.32)
+        : cHigh.clone().lerp(cAsh, (k - 0.74) / 0.26);
+      const dA = Math.abs(Math.atan2(Math.sin(ang - laharA), Math.cos(ang - laharA)));
+      const dB = Math.abs(Math.atan2(Math.sin(ang - laharB), Math.cos(ang - laharB)));
+      const lahar = Math.max(0, 1 - Math.min(dA, dB) / 0.085) * Math.min(1, k * 1.6);
+      col.lerp(cLahar, lahar * 0.85);
+      const shade = 0.88 + gully * 0.10;
+      colors[i * 3] = col.r * shade; colors[i * 3 + 1] = col.g * shade; colors[i * 3 + 2] = col.b * shade;
     }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     g.computeVertexNormals(); return g;
   }, [r, h, seed]);
   return (
     <group position={p}>
-      <mesh geometry={geo} position={[0, h / 2 - 0.5, 0]}>
-        <meshStandardMaterial color={color} roughness={1} />
+      <mesh geometry={geo}>
+        <meshStandardMaterial map={forest} bumpMap={forest} bumpScale={0.6} vertexColors roughness={1} />
       </mesh>
-      <mesh position={[0, h - 2.6, 0]}>
-        <coneGeometry args={[r * 0.13, h * 0.12, 40, 3]} />
-        <meshStandardMaterial color={0x7e8a84} roughness={1} flatShading />
-      </mesh>
+      {/* crater smoke: deterministic slow rise */}
+      {Array.from({length: 7}).map((_, i) => {
+        const ph = ((t * 0.045 + i / 7) % 1);
+        return (
+          <sprite key={i} position={[ph * ph * 14, h * 0.99 + ph * 15, -ph * 3]} scale={[7 + ph * 22, 4.5 + ph * 13, 1]}>
+            <spriteMaterial map={smoke} transparent opacity={0.34 * (1 - ph) * Math.min(1, ph * 6)} depthWrite={false} fog />
+          </sprite>
+        );
+      })}
     </group>
+  );
+}
+function Hills({p, r, h, color, seed}: any) {
+  const forest = useMemo(forestTex, []);
+  const geo = useMemo(() => {
+    const g = new THREE.ConeGeometry(r, h, 64, 6, true);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ang = Math.atan2(z, x); const k = (y + h / 2) / h; const rad = Math.hypot(x, z);
+      const n = Math.sin(ang * 5 + seed) * 0.5 + Math.sin(ang * 11 + seed * 2 + k * 3) * 0.3;
+      const nr = rad * (1 + n * 0.16 * (1 - k * 0.5));
+      pos.setX(i, Math.cos(ang) * nr); pos.setZ(i, Math.sin(ang) * nr);
+    }
+    g.computeVertexNormals(); return g;
+  }, [r, h, seed]);
+  return (
+    <mesh geometry={geo} position={[p[0], h / 2 - 0.5, p[2]]}>
+      <meshStandardMaterial map={forest} color={color} roughness={1} />
+    </mesh>
   );
 }
 const SAWAH = ['#7cb342', '#9ccc65', '#c0ca33', '#66bb6a', '#aed581', '#8bc34a', '#d4e157'];
@@ -270,11 +387,40 @@ function Environment({t, assets}: {t: number; assets: Assets}) {
   const patches = useMemo(() => {
     const arr: any[] = []; let seed = 42;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < 90; i++) {
-      const side = i % 2 ? 1 : -1;
-      arr.push({x: -75 + rnd() * 150, z: side * (5.5 + rnd() * 30), w: 7 + rnd() * 11, d: 4 + rnd() * 7, c: SAWAH[i % SAWAH.length], water: rnd() > 0.82});
+    for (const side of [1, -1]) {
+      let zEdge = 4.6;
+      for (let row = 0; row < 6; row++) {
+        const d = 5.2 + rnd() * 2.4;
+        let x = -86 + rnd() * 6;
+        while (x < 82) {
+          const w = 11 + rnd() * 9;
+          const phase = rnd();
+          arr.push({
+            x: x + w / 2, z: side * (zEdge + d / 2), w: w - 0.55, d: d - 0.55,
+            y: 0.02 + row * 0.085 + (side < 0 ? 0.04 : 0),
+            kind: phase > 0.86 ? 'water' : phase > 0.58 ? 'young' : phase > 0.2 ? 'mature' : 'golden',
+          });
+          x += w;
+        }
+        zEdge += d;
+      }
     }
     return arr;
+  }, []);
+  const paddyMats = useMemo(() => ({
+    young: new THREE.MeshStandardMaterial({map: paddyTex('#4d5c33', ['#6f9c4c', '#82b45c', '#5f8c42', '#96c46e'], 3000), roughness: 0.82}),
+    mature: new THREE.MeshStandardMaterial({map: paddyTex('#3f522c', ['#527f3a', '#619548', '#456f34', '#74a854'], 4600), roughness: 0.9}),
+    golden: new THREE.MeshStandardMaterial({map: paddyTex('#5c5c36', ['#99954e', '#aca35c', '#888544', '#bab26e'], 4200), roughness: 0.92}),
+    water: new THREE.MeshStandardMaterial({color: 0x9fc6da, roughness: 0.05, metalness: 0, envMapIntensity: 1.9}),
+  }), []);
+  for (const m of Object.values(paddyMats)) {
+    if ((m as any).map) { (m as any).map.repeat.set(3.4, 2.1); }
+  }
+  const tuft = useMemo(tuftTex, []);
+  const tuftGeo = useMemo(() => {
+    const a = new THREE.PlaneGeometry(0.85, 0.62); a.translate(0, 0.31, 0);
+    const b = a.clone(); b.rotateY(Math.PI / 2);
+    return mergeGeometries([a, b])!;
   }, []);
   const palms = useMemo(() => {
     const arr: any[] = []; let seed = 7;
@@ -289,11 +435,51 @@ function Environment({t, assets}: {t: number; assets: Assets}) {
         <planeGeometry args={[300, 150]} />
       </mesh>
       {patches.map((p, i) => (
-        <mesh key={i} position={[p.x, 0.015, p.z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <mesh key={i} position={[p.x, p.y, p.z]} rotation={[-Math.PI / 2, 0, 0]} material={(paddyMats as any)[p.kind]} receiveShadow>
           <planeGeometry args={[p.w, p.d]} />
-          {p.water ? <meshStandardMaterial color={0xa8d8ea} roughness={0.08} metalness={0.1} envMapIntensity={1.6} /> : <meshStandardMaterial map={assets.sawah.map} normalMap={assets.sawah.normalMap} color={new THREE.Color(p.c).multiplyScalar(1.22)} roughness={0.95} />}
         </mesh>
       ))}
+      {/* pematang: instanced earthen bunds around every plot */}
+      <instancedMesh args={[undefined as any, undefined as any, patches.length * 4]} receiveShadow castShadow
+        ref={(mesh: THREE.InstancedMesh | null) => {
+          if (!mesh) return;
+          const m4 = new THREE.Matrix4(); const q = new THREE.Quaternion();
+          const e = new THREE.Euler(); let idx = 0;
+          for (const p of patches) {
+            const edges: [number, number, number, number][] = [
+              [p.x, p.z - p.d / 2 - 0.14, p.w + 0.55, 0.3], [p.x, p.z + p.d / 2 + 0.14, p.w + 0.55, 0.3],
+              [p.x - p.w / 2 - 0.14, p.z, 0.3, p.d + 0.55], [p.x + p.w / 2 + 0.14, p.z, 0.3, p.d + 0.55],
+            ];
+            for (const [ex, ez, sx, sz] of edges) {
+              e.set(0, 0, 0); q.setFromEuler(e);
+              m4.compose(new THREE.Vector3(ex, p.y + 0.07, ez), q, new THREE.Vector3(sx, 0.17, sz));
+              mesh.setMatrixAt(idx++, m4);
+            }
+          }
+          mesh.instanceMatrix.needsUpdate = true;
+        }}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={0x5f6b3d} roughness={1} />
+      </instancedMesh>
+      {/* foreground grass tufts + track-shoulder weeds (instanced cross-planes) */}
+      <instancedMesh args={[undefined as any, undefined as any, 900]} geometry={tuftGeo}
+        ref={(mesh: THREE.InstancedMesh | null) => {
+          if (!mesh) return;
+          const m4 = new THREE.Matrix4(); const q = new THREE.Quaternion(); const e = new THREE.Euler();
+          let seed = 2024; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+          for (let i = 0; i < 900; i++) {
+            const shoulder = i < 260;
+            const x = -52 + rnd() * 104;
+            const z = shoulder ? (rnd() > 0.5 ? 1 : -1) * (2.55 + rnd() * 1.5) : 4.4 + rnd() * 8.5;
+            const s = 0.42 + rnd() * 0.5;
+            e.set(0, rnd() * Math.PI, 0); q.setFromEuler(e);
+            m4.compose(new THREE.Vector3(x, 0.02, z), q, new THREE.Vector3(s, s * (0.85 + rnd() * 0.5), s));
+            mesh.setMatrixAt(i, m4);
+          }
+          mesh.instanceMatrix.needsUpdate = true;
+        }}>
+        <meshStandardMaterial map={tuft} alphaTest={0.38} side={THREE.DoubleSide} roughness={1} />
+      </instancedMesh>
       {/* ballast PBR, concrete sleepers, rail profile (gauge 1067mm Indonesia) */}
       <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} material={assets.ballast} receiveShadow>
         <planeGeometry args={[260, 4.6]} />
@@ -316,14 +502,16 @@ function Environment({t, assets}: {t: number; assets: Assets}) {
           <Box p={[0, 0.335, z]} s={[260, 0.045, 0.075]} m={new THREE.MeshStandardMaterial({color: 0xd8dee4, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.5})} />
         </group>
       ))}
-      {/* Merapi: displaced cone, hazy green-blue */}
-      <Mountain p={[-62, 0, -135]} r={58} h={40} color={0x2c4a38} seed={3} />
-      <Mountain p={[74, 0, -150]} r={66} h={32} color={0x3d5f4a} seed={9} />
+      {/* Merapi stratovolcano + paler secondary hills for aerial depth */}
+      <Volcano p={[-54, 0, -152]} r={60} h={39} seed={3} t={t} />
+      <Hills p={[66, 0, -128]} r={72} h={24} color={0x4a6d5a} seed={9} />
+      <Hills p={[-128, 0, -118]} r={66} h={19} color={0x557a68} seed={14} />
+      <Hills p={[8, 0, -168]} r={96} h={27} color={0x62826f} seed={21} />
       {/* clouds */}
-      {[[-30, 17, -55, 26], [8, 20, -62, 32], [42, 16, -50, 22], [-62, 19, -60, 28], [70, 21, -66, 30]].map(([x, y, z, s], i) => (
-        <mesh key={i} position={[x + Math.sin(t * 0.12 + i) * 1.6, y, z]}>
-          <planeGeometry args={[s, s / 2]} />
-          <meshBasicMaterial map={cloud} transparent depthWrite={false} />
+      {[[-34, 30, -95, 44], [26, 34, -105, 52], [78, 28, -90, 38], [-88, 33, -100, 46]].map(([x, y, z, s], i) => (
+        <mesh key={i} position={[x + Math.sin(t * 0.1 + i) * 2.2, y, z]}>
+          <planeGeometry args={[s, s / 3.4]} />
+          <meshBasicMaterial map={cloud} transparent opacity={0.5} depthWrite={false} fog />
         </mesh>
       ))}
       {palms.map((p, i) => <Palm key={i} p={[p.x, 0, p.z]} s={p.s} frond={frond} sway={Math.sin(t * 1.1 + p.ph) * 0.018} />)}
@@ -435,7 +623,7 @@ export const Scene3D: React.FC = () => {
   return (
     <>
       <color attach="background" args={['#79b8e8']} />
-      <fog attach="fog" args={['#bcd9ee', 95, 280]} />
+      <fog attach="fog" args={['#c3dcee', 78, 250]} />
       <mesh scale={[260, 130, 260]} position={[0, 0, -30]}>
         <sphereGeometry args={[1, 24, 14]} />
         <shaderMaterial side={THREE.BackSide} depthWrite={false} fog={false}
