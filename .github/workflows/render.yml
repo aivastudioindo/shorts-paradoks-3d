@@ -44,7 +44,7 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency }}
         run: |
           mkdir -p out
-          ARGS=(render src/index.ts "$COMPOSITION" out/render.mp4 --codec=h264 --concurrency="$CONCURRENCY" --overwrite)
+          ARGS=(render src/index.ts "$COMPOSITION" out/render.mp4 --codec=h264 --concurrency="$CONCURRENCY" --timeout=240000 --overwrite)
           if [ -n "$FRAMES" ]; then
             ARGS+=(--frames="$FRAMES")
           fi
