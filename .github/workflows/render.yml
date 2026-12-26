@@ -50,6 +50,9 @@ jobs:
           fi
           npx remotion "${ARGS[@]}"
 
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Loudness normalize to -15 LUFS
         run: |
           ffmpeg -y -i out/render.mp4 -af loudnorm=I=-15:TP=-1:LRA=11 \
