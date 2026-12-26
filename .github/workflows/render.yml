@@ -1,0 +1,64 @@
+name: Render Remotion
+
+# Manual trigger only. Chunking for long videos: dispatch several runs with
+# disjoint frame ranges (e.g. 0-599, 600-1199, ...) and stitch the artifacts
+# with ffmpeg concat; each run is an independent job on its own runner.
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: Composition id
+        required: true
+        default: KeretaTest
+      frames:
+        description: 'Frame range, e.g. 0-164 (empty = full composition)'
+        required: false
+        default: ''
+      concurrency:
+        description: Render concurrency (ubuntu-latest has 4 vCPU)
+        required: true
+        default: '4'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chrome headless shell for Remotion
+        run: npx remotion browser ensure
+
+      - name: Render
+        env:
+          COMPOSITION: ${{ inputs.composition }}
+          FRAMES: ${{ inputs.frames }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+        run: |
+          mkdir -p out
+          ARGS=(render src/index.ts "$COMPOSITION" out/render.mp4 --codec=h264 --concurrency="$CONCURRENCY" --overwrite)
+          if [ -n "$FRAMES" ]; then
+            ARGS+=(--frames="$FRAMES")
+          fi
+          npx remotion "${ARGS[@]}"
+
+      - name: Loudness normalize to -15 LUFS
+        run: |
+          ffmpeg -y -i out/render.mp4 -af loudnorm=I=-15:TP=-1:LRA=11 \
+            -c:v copy -c:a aac -b:a 160k out/render-loudnorm.mp4
+          mv out/render-loudnorm.mp4 out/render.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 out/render.mp4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-${{ inputs.composition }}-${{ github.run_number }}
+          path: out/render.mp4
+          retention-days: 14
